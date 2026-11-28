@@ -52,8 +52,8 @@ use wacore::voip::MlowDecoder;
 #[cfg(all(feature = "voip-opus", feature = "voip-mlow"))]
 use wacore::voip::rtp::RTP_PAYLOAD_TYPE_MLOW_RED;
 use whatsapp_rust::prelude::*;
-#[cfg(feature = "voip-opus")]
 use whatsapp_rust::voip::KeyframeUrgency;
+#[cfg(feature = "voip-opus")]
 use whatsapp_rust::voip::audio::{WaOpusDecoder, WaOpusEncoder};
 #[cfg(feature = "voip-opus")]
 use whatsapp_rust::voip::session::{MediaPipeline, MediaPipelineParams};
@@ -349,6 +349,19 @@ fn default_config(
 /// decimates the native rate to 16 kHz, chunks into 960-sample frames, and feeds the channel. The
 /// stream lives on a parked std thread that exits when the receiver is dropped (call ended).
 fn spawn_mic() -> Result<async_channel::Receiver<Vec<i16>>> {
+    if std::env::var_os("WA_TRIAL_CAPTURE").is_some() {
+        let (tx, rx) = async_channel::bounded(2);
+        tokio::spawn(async move {
+            let mut clock = tokio::time::interval(std::time::Duration::from_millis(60));
+            while !tx.is_closed() {
+                clock.tick().await;
+                if tx.send(vec![0; FRAME_SAMPLES]).await.is_err() {
+                    break;
+                }
+            }
+        });
+        return Ok(rx);
+    }
     let host = cpal::default_host();
     // Honor `WA_INPUT_DEVICE` (a name substring) to override a wrong/silent default endpoint, else use
     // the OS default. We only enumerate `input_devices()` when a name is requested: enumerating on
@@ -578,6 +591,32 @@ where
 /// ring and writes the device format, duplicating mono across channels. Underrun = silence. The
 /// stream lives on a parked std thread that exits when the sender is dropped (call ended).
 fn spawn_speaker() -> Result<async_channel::Sender<Vec<i16>>> {
+    if let Some(output_dir) = std::env::var_os("WA_TRIAL_CAPTURE") {
+        use std::io::Write;
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::path::PathBuf::from(output_dir).join(format!("call-{timestamp}.pcm"));
+        let mut file = std::fs::File::create_new(&path)?;
+        let (tx, rx) = async_channel::bounded::<Vec<i16>>(64);
+        info!("trial recording: {}", path.display());
+        tokio::spawn(async move {
+            let mut samples = 0;
+            while let Ok(frame) = rx.recv().await {
+                let bytes: Vec<_> = frame
+                    .iter()
+                    .flat_map(|sample| sample.to_le_bytes())
+                    .collect();
+                if let Err(e) = file.write_all(&bytes) {
+                    error!("trial recording write failed: {e}");
+                    return;
+                }
+                samples += frame.len();
+            }
+            info!("trial recording closed: {samples} PCM samples");
+        });
+        return Ok(tx);
+    }
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -1050,11 +1089,26 @@ impl EventHandler for CallObserver {
         if let Event::IncomingCall(call) = &*event {
             match &call.action {
                 CallAction::Offer {
-                    call_id, is_video, ..
+                    call_id,
+                    is_video,
+                    caller_pn,
+                    call_creator,
+                    ..
                 } => {
                     let client = self.client.clone();
                     let call = call.clone();
-                    let accept = self.accept;
+                    let accept = self.accept
+                        && std::env::var("WA_TRIAL_CALLERS")
+                            .ok()
+                            .is_none_or(|callers| {
+                                callers.split(',').any(|caller| {
+                                    caller == call.from.user.as_str()
+                                        || caller == call_creator.user.as_str()
+                                        || caller_pn
+                                            .as_ref()
+                                            .is_some_and(|pn| caller == pn.user.as_str())
+                                })
+                            });
                     let audio = self.audio;
                     // Only answer with video when we're allowed to AND the offer is actually a video
                     // call; advertising `<video>` on an audio offer would be wrong.
@@ -1174,6 +1228,12 @@ async fn start_media(
         handle.call_id(),
         if initial_video { " 🎥 video on." } else { "" }
     );
+    if std::env::var_os("WA_TRIAL_CAPTURE").is_some() {
+        info!("trial accepted: group={}", handle.group_state().is_some());
+        if let Err(e) = handle.set_muted(true).await {
+            warn!("trial mute signaling failed: {e}");
+        }
+    }
     let handle = Arc::new(handle);
     if initial_video {
         mark_video(state, handle.call_id(), Some(VideoUi::Active));
@@ -1318,6 +1378,14 @@ fn spawn_call_event_listener(
                         let _ = &speaker;
                         fallback_warning_logged = true;
                     }
+                }
+                CallEvent::GroupUpdated(_) if std::env::var_os("WA_TRIAL_CAPTURE").is_some() => {
+                    info!("trial group membership updated");
+                }
+                CallEvent::ForeignGroupAudio(frame)
+                    if std::env::var_os("WA_TRIAL_CAPTURE").is_some() =>
+                {
+                    debug!("trial received encoded group audio from {:?}", frame.sender);
                 }
                 CallEvent::AudioFormatMismatch {
                     expected_rate,

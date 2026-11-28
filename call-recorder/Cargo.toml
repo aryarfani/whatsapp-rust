@@ -1,0 +1,36 @@
+[package]
+name = "call-recorder"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+async-stream = "0.3"
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", features = ["fs"] }
+async-trait = "0.1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+thiserror = "2"
+axum = "0.8"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+diesel = { version = "=2.4.0", default-features = false, features = ["sqlite"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.11", default-features = false }
+subtle = { version = "2.6", default-features = false }
+tokio = { version = "1.53.1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "time"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+whatsapp-rust = { path = "..", features = ["voip"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[profile.dev]
+debug = 0

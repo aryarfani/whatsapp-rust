@@ -8,6 +8,12 @@ An async Rust library for WhatsApp Web. Pair a device, send and receive end-to-e
 
 [Documentation](https://whatsapp-rust.jlucaso.com) · [llms.txt](https://whatsapp-rust.jlucaso.com/llms.txt) · [llms-full.txt](https://whatsapp-rust.jlucaso.com/llms-full.txt)
 
+## Call Recorder dashboard
+
+- [Run the dashboard](call-recorder/README.md)
+- [Dashboard implementation plan](agent_docs/call-recorder/superpowers/plans/2026-11-27-call-recorder-dashboard.md)
+- [UI design guidelines and mockups](agent_docs/call-recorder/call-recorder-design-guidelines.md)
+
 ## Capabilities
 
 - QR and pairing-code authentication with persistent sessions.
