@@ -18,7 +18,7 @@ const eventLabels: Record<string, string> = {
   call_ended: 'Call ended',
 }
 
-export function CallDiagnostics({ call, visible }: { call: Call; visible: boolean }) {
+export function CallDiagnostics({ call, visible, tabbed = false }: { call: Call; visible: boolean; tabbed?: boolean }) {
   const [report, setReport] = useState<CallReport | null>(null)
   const [failed, setFailed] = useState(false)
   const url = '/api/calls/' + call.id + '/diagnostics'
@@ -63,11 +63,11 @@ export function CallDiagnostics({ call, visible }: { call: Call; visible: boolea
             : 'No nonzero audio samples reached the recorder.'
     : null
 
-  return <section className="call-diagnostics" aria-label="Call diagnostics">
-    <div className="diagnostic-header">
-      <h2>Call diagnostics</h2>
+  return <section className="call-diagnostics" aria-label={tabbed ? undefined : 'Call diagnostics'}>
+    {(!tabbed || diagnostics) && <div className="diagnostic-header" data-tabbed={tabbed}>
+      {!tabbed && <h2>Call diagnostics</h2>}
       {diagnostics && <a className="secondary-button" href={url + '?download=1'}><Download size={16} aria-hidden="true" />Download report</a>}
-    </div>
+    </div>}
     {diagnostics ? <>
       <dl className="diagnostic-metrics">
         <div><dt>Media ready</dt><dd>{ready ? elapsed(ready) : '—'}</dd></div>

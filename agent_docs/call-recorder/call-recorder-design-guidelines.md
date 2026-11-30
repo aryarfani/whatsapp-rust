@@ -33,7 +33,7 @@ Use a low-glare dark interface with cool charcoal surfaces, crisp borders, and a
 
 ## Navigation and layout
 
-The shared desktop sidebar contains **Linked Accounts** and **Call History**. Highlight the current route visually and expose it with `aria-current="page"`. At narrow widths, move these entries into a labeled top navigation. Stack account rows, active-call rows, and playback controls as space narrows. Preserve every core action at 390 px and avoid document-level horizontal scrolling.
+The shared desktop sidebar contains **Linked Accounts**, **Call History**, and **Settings**. Highlight the current route visually and expose it with `aria-current="page"`. At narrow widths, move these entries into a labeled top navigation. Stack account rows, active-call rows, and playback controls as space narrows. Preserve every core action at 390 px and avoid document-level horizontal scrolling.
 
 ### Linked Accounts
 
@@ -48,6 +48,12 @@ Place **Active calls** above completed history when matching calls exist. Use on
 Apply **All accounts** or the selected account filter to active and completed calls. For an identified group, show its available display name. Fall back to **Group call**. Count unique people in the roster, including the bot, and explain the count in accessible text. Omit the count until known. Use a detail view or expandable row for the available roster.
 
 Show completed rows with started time, account, caller or group, duration, and outcome. Show one mixed WAV for a saved call. An expanded saved row provides **Play recording**, a keyboard-operable seek control with elapsed and total times, and **Download WAV**. Use the real recording for any waveform and a plain seek control while waveform data is unavailable. Keep playback paused on open. Apply the account filter to the list without discarding playback state unnecessarily.
+
+Place **Call diagnostics** and **Transcribe** tabs below the player on saved calls. Open to diagnostics initially and keep the player visible while switching tabs. In **Transcribe**, show a compact **Call transcript** card with **Generate transcript** and the OpenRouter disclosure. Send the audio only on explicit button activation, show progress while it runs, and display the returned transcript or retryable error in the same panel. Calls without a saved WAV show diagnostics directly.
+
+### Settings
+
+Show **Transcription** and **Dashboard password** as separate forms. Align labels and help text on the left and controls on the right. Stack labels above controls on narrow screens. Show the configured key status beside an empty replacement field. Leave a saved key in place when only the model changes. Require the current password and confirmation of the new password, then prompt the operator to sign in again after a successful change.
 
 ## Status labels
 

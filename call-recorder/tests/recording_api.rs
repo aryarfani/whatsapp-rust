@@ -71,6 +71,30 @@ async fn get(router: &Router, path: &str, range: Option<&str>) -> (StatusCode, H
     )
 }
 
+async fn post_transcript(
+    router: &Router,
+    path: &str,
+    origin: &str,
+    authorized: bool,
+) -> (StatusCode, Vec<u8>) {
+    let mut request = Request::post(path)
+        .header(header::HOST, "127.0.0.1:3030")
+        .header(header::ORIGIN, origin);
+    if authorized {
+        request = request.header(header::AUTHORIZATION, common::authorization());
+    }
+    let response = router
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    (
+        parts.status,
+        to_bytes(body, 100_000).await.unwrap().to_vec(),
+    )
+}
+
 #[tokio::test]
 async fn publishes_only_complete_recordings_and_supports_ranges() {
     let dir = tempfile::tempdir().unwrap();
@@ -79,19 +103,36 @@ async fn publishes_only_complete_recordings_and_supports_ranges() {
         data_dir: dir.path().into(),
     };
     config.prepare().unwrap();
-    let mut db = Database::open(&config.data_dir.join("metadata.sqlite")).unwrap();
+    let db_path = config.data_dir.join("metadata.sqlite");
+    let mut db = Database::open(&db_path).unwrap();
     let mut account = Account::new("Recorder".into(), "15550100101".into());
     account.recording_enabled = true;
     account.allowed_callers = vec!["15550100999".into()];
     db.insert_account(&account).unwrap();
-    let app = App::new(config, Store::new(db), Arc::new(Offline));
+    let app = App::new(config.clone(), Store::new(db), Arc::new(Offline));
     let router = api::router(app.clone(), 3030, common::auth());
 
     let id = admit(&app, account.id, "normal").await;
     let path = format!("/api/calls/{id}/audio");
     let waveform = format!("/api/calls/{id}/waveform");
+    let transcript = format!("/api/calls/{id}/transcript");
     assert_eq!(get(&router, &path, None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(get(&router, &waveform, None).await.0, StatusCode::NOT_FOUND);
+    let origin = "http://127.0.0.1:3030";
+    assert_eq!(
+        post_transcript(&router, &transcript, origin, false).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        post_transcript(&router, &transcript, "https://example.test", true)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post_transcript(&router, &transcript, origin, true).await.0,
+        StatusCode::NOT_FOUND
+    );
 
     let (send, receive) = async_channel::bounded(3);
     send.send(vec![-100; 960]).await.unwrap();
@@ -120,6 +161,9 @@ async fn publishes_only_complete_recordings_and_supports_ranges() {
     let saved = app.calls.details(id).await.unwrap().unwrap();
     assert_eq!(saved.status, CallStatus::Saved);
     assert_eq!(saved.recording_duration_ms, Some(120));
+    let (status, _, body) = get(&router, &transcript, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"null");
     let (status, _, body) = get(&router, &waveform, None).await;
     assert_eq!(status, StatusCode::OK);
     let peaks: Vec<u16> = serde_json::from_slice(&body).unwrap();
@@ -298,6 +342,32 @@ async fn publishes_only_complete_recordings_and_supports_ranges() {
             .await
             .0,
         StatusCode::NOT_FOUND
+    );
+
+    let mut reopened = Database::open(&db_path).unwrap();
+    reopened
+        .save_call_transcript(id, "Thanks for joining the demo call.")
+        .unwrap();
+    drop(reopened);
+    let restarted = App::new(
+        config,
+        Store::new(Database::open(&db_path).unwrap()),
+        Arc::new(Offline),
+    );
+    let restarted = api::router(restarted, 3030, common::auth());
+    let (status, _, body) = get(&restarted, &transcript, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"text":"Thanks for joining the demo call."})
+    );
+    // Repeated generation returns the saved text before inspecting the recording or provider.
+    tokio::fs::remove_file(app.recordings.path(id))
+        .await
+        .unwrap();
+    assert_eq!(
+        post_transcript(&restarted, &transcript, origin, true).await,
+        (StatusCode::OK, body)
     );
 }
 

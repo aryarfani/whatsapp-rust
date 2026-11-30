@@ -32,9 +32,9 @@ export CALL_RECORDER_PASSWORD
 ./target/release/call-recorder
 ```
 
-The data directory holds linked WhatsApp sessions, call history, and WAVs. To migrate an existing installation, stop the old recorder and copy its entire data directory to the VPS before starting. Keep the data directory private and back it up.
+The data directory holds linked WhatsApp sessions, call history, WAVs, and dashboard settings. Keep the directory and its backups private because the metadata database holds the OpenRouter key. To migrate an existing installation, stop the old recorder and copy its entire data directory to the VPS before starting.
 
-For unattended operation, run the same binary as a non-root systemd service. Set its working directory to the `call-recorder` directory, use an absolute path for `ExecStart` and `CALL_RECORDER_DATA_DIR`, and provide `CALL_RECORDER_PASSWORD` through a protected service environment file. Ensure the service user can write to the data directory. [systemd execution environment](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+For unattended operation, run the same binary as a non-root systemd service. Set its working directory to the `call-recorder` directory and use an absolute path for `ExecStart` and `CALL_RECORDER_DATA_DIR`. Provide the initial `CALL_RECORDER_PASSWORD` through a protected service environment file. Once you change the password in Settings, the saved password takes precedence and the environment variable is optional. Ensure the service user can write to the data directory. [systemd execution environment](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
 
 ## Open the dashboard
 

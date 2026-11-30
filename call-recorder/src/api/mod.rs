@@ -2,6 +2,7 @@ mod accounts;
 mod audio;
 mod calls;
 mod events;
+mod settings;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -33,6 +34,7 @@ pub struct App {
     pub accounts: Accounts,
     pub calls: Calls,
     pub recordings: Recordings,
+    store: Store,
     changes: broadcast::Sender<Change>,
     shutdown: watch::Sender<bool>,
 }
@@ -58,7 +60,8 @@ impl App {
         let recordings = Recordings::new(config.recordings(), calls.clone());
         let factory = factory(calls.clone(), recordings.clone());
         Self {
-            accounts: Accounts::new(config, store, factory, changes.clone()),
+            accounts: Accounts::new(config, store.clone(), factory, changes.clone()),
+            store,
             calls,
             recordings,
             changes,
@@ -88,6 +91,7 @@ pub fn with_frontend(
         .merge(calls::routes())
         .merge(audio::routes())
         .merge(events::routes())
+        .merge(settings::routes())
         .method_not_allowed_fallback(|| async {
             ApiError::new(
                 StatusCode::METHOD_NOT_ALLOWED,
@@ -102,12 +106,14 @@ pub fn with_frontend(
         let index = ServeFile::new(frontend.join("index.html"));
         router = router
             .route_service("/", index.clone())
-            .route_service("/history", index)
+            .route_service("/history", index.clone())
+            .route_service("/settings", index)
             .nest_service("/assets", ServeDir::new(frontend.join("assets")));
     } else {
         router = router
             .route("/", get(frontend_unavailable))
-            .route("/history", get(frontend_unavailable));
+            .route("/history", get(frontend_unavailable))
+            .route("/settings", get(frontend_unavailable));
     }
     router
         .with_state(app)

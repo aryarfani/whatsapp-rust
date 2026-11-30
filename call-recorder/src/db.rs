@@ -42,6 +42,24 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    dashboard_settings (id) {
+        id -> Integer,
+        openrouter_key -> Nullable<Text>,
+        transcription_model -> Nullable<Text>,
+        password_hash -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    call_transcripts (call_id) {
+        call_id -> Text,
+        text -> Text,
+    }
+}
+
+const DASHBOARD_SETTINGS_ID: i32 = 1;
+
 pub struct Database(SqliteConnection);
 
 impl Database {
@@ -63,7 +81,7 @@ impl Database {
                 .get_result::<Version>(connection)?
                 .user_version;
             ensure!(
-                (0..=2).contains(&version),
+                (0..=4).contains(&version),
                 "unsupported metadata schema version {version}"
             );
             if version == 0 {
@@ -75,9 +93,60 @@ impl Database {
                     "\nPRAGMA user_version = 2;"
                 ))?;
             }
+            if version < 3 {
+                connection.batch_execute(concat!(
+                    include_str!("../migrations/003_dashboard_settings.sql"),
+                    "\nPRAGMA user_version = 3;"
+                ))?;
+            }
+            if version < 4 {
+                connection.batch_execute(concat!(
+                    include_str!("../migrations/004_call_transcripts.sql"),
+                    "\nPRAGMA user_version = 4;"
+                ))?;
+            }
             Ok(())
         })?;
         Ok(Self(connection))
+    }
+
+    pub(crate) fn transcription_settings(&mut self) -> Result<(Option<String>, Option<String>)> {
+        use dashboard_settings as settings;
+        Ok(settings::table
+            .find(DASHBOARD_SETTINGS_ID)
+            .select((settings::openrouter_key, settings::transcription_model))
+            .first(&mut self.0)?)
+    }
+
+    pub(crate) fn save_transcription_settings(
+        &mut self,
+        key: Option<&str>,
+        model: &str,
+    ) -> Result<()> {
+        use dashboard_settings as settings;
+        diesel::update(settings::table.find(DASHBOARD_SETTINGS_ID))
+            .set((
+                settings::transcription_model.eq(model),
+                key.map(|key| settings::openrouter_key.eq(key)),
+            ))
+            .execute(&mut self.0)?;
+        Ok(())
+    }
+
+    pub(crate) fn dashboard_password_hash(&mut self) -> Result<Option<String>> {
+        use dashboard_settings as settings;
+        Ok(settings::table
+            .find(DASHBOARD_SETTINGS_ID)
+            .select(settings::password_hash)
+            .first(&mut self.0)?)
+    }
+
+    pub(crate) fn save_dashboard_password_hash(&mut self, hash: &str) -> Result<()> {
+        use dashboard_settings as settings;
+        diesel::update(settings::table.find(DASHBOARD_SETTINGS_ID))
+            .set(settings::password_hash.eq(hash))
+            .execute(&mut self.0)?;
+        Ok(())
     }
 
     pub fn diagnostics(&mut self, id: Uuid) -> Result<Option<Diagnostics>> {
@@ -88,6 +157,24 @@ impl Database {
                 .first::<String>(&mut self.0)
                 .optional()?,
         )
+    }
+
+    pub fn call_transcript(&mut self, id: Uuid) -> Result<Option<String>> {
+        Ok(call_transcripts::table
+            .find(id.to_string())
+            .select(call_transcripts::text)
+            .first(&mut self.0)
+            .optional()?)
+    }
+
+    pub fn save_call_transcript(&mut self, id: Uuid, text: &str) -> Result<()> {
+        diesel::insert_into(call_transcripts::table)
+            .values((
+                call_transcripts::call_id.eq(id.to_string()),
+                call_transcripts::text.eq(text),
+            ))
+            .execute(&mut self.0)?;
+        Ok(())
     }
 
     pub fn save_diagnostics(&mut self, id: Uuid, diagnostics: &Diagnostics) -> Result<()> {

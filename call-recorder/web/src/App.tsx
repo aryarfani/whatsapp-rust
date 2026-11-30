@@ -1,17 +1,19 @@
-import { AudioLines, History, Link2 } from 'lucide-react'
+import { AudioLines, History, Link2, Settings as SettingsIcon } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { type Account, type Change, explain, request } from './api'
 import { CallHistory } from './pages/CallHistory'
 import { LinkedAccounts } from './pages/LinkedAccounts'
+import { Settings } from './pages/Settings'
 
 const paths = [
   { url: '/', label: 'Linked Accounts', icon: Link2 },
   { url: '/history', label: 'Call History', icon: History },
+  { url: '/settings', label: 'Settings', icon: SettingsIcon },
 ] as const
 
 function currentPath() {
-  return location.pathname === '/history' ? '/history' : '/'
+  return paths.find(({ url }) => url === location.pathname)?.url ?? '/'
 }
 
 export function App() {
@@ -90,6 +92,7 @@ export function App() {
         <div hidden={path !== '/history'}>
           <CallHistory accounts={accounts} error={accountsError} refreshAccounts={refreshAccounts} change={callChange} visible={path === '/history'} />
         </div>
+        {path === '/settings' && <Settings />}
       </main>
     </div>
   )

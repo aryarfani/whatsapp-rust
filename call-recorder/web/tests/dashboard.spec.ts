@@ -37,11 +37,14 @@ function fixtureWave() {
 }
 
 test('pairs an account, follows concurrent calls, and plays a saved recording after reconnect', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   const linked = [{ ...first }, { ...second }]
   let attempt = { id: 'pair', state: 'waiting_for_scan', qrRevision: 1, expiresAt: new Date(Date.now() + 60000).toISOString() }
   let active = [call, { ...call, id: 'second', accountId: 'b', groupName: 'Support group', status: 'waiting_for_audio',
     caller: '15550100888', participants: [{ id: '15550100889', name: 'Fixture name' }], participantsComplete: false }]
   let history: typeof call[] = [{ ...call, id: 'silent', groupName: 'Silent test call', status: 'no_audio' }]
+  const transcriptionRequests: string[] = []
+  let storedTranscript: { text: string } | null = null
   let resumeAudio = () => {}
   const allowAudio = new Promise<void>(resolve => { resumeAudio = resolve })
   await page.addInitScript(() => {
@@ -81,6 +84,16 @@ test('pairs an account, follows concurrent calls, and plays a saved recording af
     }
     if (path === '/api/calls/active') return route.fulfill({ json: active.filter(call => !account || call.accountId === account) })
     if (path === '/api/calls') return route.fulfill({ json: { calls: history.filter(call => !account || call.accountId === account), nextCursor: null } })
+    if (path.endsWith('/transcript')) {
+      if (method === 'GET') return route.fulfill({ json: storedTranscript })
+      expect(method).toBe('POST')
+      transcriptionRequests.push(path)
+      if (transcriptionRequests.length === 1) {
+        return route.fulfill({ status: 502, json: { message: 'Transcription failed. Try again.' } })
+      }
+      storedTranscript = { text: 'Thanks for joining the demo call.' }
+      return route.fulfill({ json: storedTranscript })
+    }
     if (path.endsWith('/waveform')) {
       const wave = fixtureWave().subarray(44)
       const peaks = Array<number>(160).fill(0)
@@ -234,10 +247,36 @@ test('pairs an account, follows concurrent calls, and plays a saved recording af
   await page.screenshot({ path: info.outputPath('call-history.png') })
   await page.screenshot({ path: info.outputPath('history-waveforms.png'), fullPage: true })
 
+  const diagnosticsTab = page.getByRole('tab', { name: 'Call diagnostics' })
+  const transcribeTab = page.getByRole('tab', { name: 'Transcribe', exact: true })
+  await expect(diagnosticsTab).toHaveAttribute('aria-selected', 'true')
+  await diagnosticsTab.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(transcribeTab).toBeFocused()
+  await expect(transcribeTab).toHaveAttribute('aria-selected', 'true')
+  const generate = page.getByRole('button', { name: 'Generate transcript' })
+  await expect(generate).toBeVisible()
+  expect(transcriptionRequests).toEqual([])
+  await transcribeTab.click()
+  await page.screenshot({ path: info.outputPath('call-transcribe.png') })
+  await generate.click()
+  await expect(page.getByRole('alert')).toHaveText('Transcription failed. Try again.')
+  await generate.click()
+  const transcript = page.getByText('Thanks for joining the demo call.')
+  await expect(transcript).toBeVisible()
+  await diagnosticsTab.click()
+  await expect(page.getByRole('link', { name: 'Download report' })).toBeVisible()
+  await expect(transcript).toBeHidden()
+  await transcribeTab.click()
+  await expect(transcript).toBeVisible()
+  expect(transcriptionRequests).toEqual(['/api/calls/first/transcript', '/api/calls/first/transcript'])
+  await page.screenshot({ path: info.outputPath('call-transcript.png') })
+
   for (const width of [768, 390]) {
     await page.setViewportSize({ width, height: 850 })
     expect((await page.getByRole('complementary').boundingBox())?.height).toBeLessThan(130)
     await expect(page.getByRole('link', { name: 'Download WAV' })).toBeVisible()
+    await expect(transcript).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     await page.screenshot({ path: info.outputPath(`call-history-${width}.png`) })
     await page.getByRole('link', { name: 'Linked Accounts' }).click()
@@ -247,5 +286,11 @@ test('pairs an account, follows concurrent calls, and plays a saved recording af
     await page.getByRole('link', { name: 'Call History' }).click()
     await expect(page.getByRole('link', { name: 'Download WAV' })).toBeVisible()
   }
+  await page.reload()
+  await savedRow.click()
+  await transcribeTab.click()
+  await expect(transcript).toBeVisible()
+  await expect(generate).toHaveCount(0)
+  expect(transcriptionRequests).toEqual(['/api/calls/first/transcript', '/api/calls/first/transcript'])
 })
 

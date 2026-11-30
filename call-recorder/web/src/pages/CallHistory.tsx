@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { type Account, type Call, type Change, type History, callQuery, displayIdentity, explain, request } from '../api'
 import { formatDuration, RecordingPlayer } from '../components/RecordingPlayer'
 import { CallDiagnostics } from '../components/CallDiagnostics'
+import { SavedCallTabs } from '../components/SavedCallTabs'
 import { Waveform } from '../components/Waveform'
 
 const statusLabels = {
@@ -198,11 +199,14 @@ function HistoryRow({ call, account, open, visible, toggle, savedPosition, saveP
       <span className="tabular time">{formatDuration(call.durationMs)}</span>
       <span className="history-status"><Status call={call} /></span>
     </button>
-    {open && <div className="history-detail">
-      {saved ? (
+    {saved ? <div className="history-detail" hidden={!open}>
+      {open && (
         <RecordingPlayer call={call} visible={visible} savedPosition={position} peaks={peaks}
           savePosition={seconds => { setPosition(seconds); savePosition(seconds) }} />
-      ) : call.status !== 'no_audio' && <p className="secondary">No recording available.</p>}
+      )}
+      <SavedCallTabs call={call} open={open} visible={visible} />
+    </div> : open && <div className="history-detail">
+      {call.status !== 'no_audio' && <p className="secondary">No recording available.</p>}
       <CallDiagnostics call={call} visible={visible} />
     </div>}
   </li>
