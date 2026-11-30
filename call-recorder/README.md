@@ -8,6 +8,8 @@ History rows list the phone numbers the recorder observed joining and show a wav
 
 In **Settings → Transcription**, add an OpenRouter API key and enter a speech-to-text model ID. The default is `openai/whisper-large-v3-turbo`. A saved key takes precedence over `OPENROUTER_API_KEY`. Leave the key field blank when updating only the model. To transcribe, expand a saved call in **Call History** and choose **Transcribe → Generate transcript**. The server sends the WAV to OpenRouter on that click when there is no saved transcript. Recordings up to 25 MB are supported. The result is stored in `metadata.sqlite` and loads automatically the next time you open the call’s **Transcribe** tab.
 
+Choose **Transcribe again** to send the recording to the currently configured model and update its saved transcript. The previous transcript stays visible until the new result is saved and remains available if the request fails.
+
 ## Installation
 
 For an Ubuntu VPS, see [Install Call Recorder on an Ubuntu VPS](docs/installation.md).

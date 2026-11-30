@@ -173,6 +173,9 @@ impl Database {
                 call_transcripts::call_id.eq(id.to_string()),
                 call_transcripts::text.eq(text),
             ))
+            .on_conflict(call_transcripts::call_id)
+            .do_update()
+            .set(call_transcripts::text.eq(text))
             .execute(&mut self.0)?;
         Ok(())
     }

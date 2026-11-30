@@ -47,6 +47,12 @@ struct Transcript {
     text: String,
 }
 
+#[derive(Deserialize)]
+struct TranscriptQuery {
+    #[serde(default)]
+    regenerate: bool,
+}
+
 async fn get_transcript(
     State(app): State<App>,
     Path(path): Path<String>,
@@ -67,9 +73,14 @@ async fn stored_transcript(app: &App, id: Uuid) -> Result<Option<Transcript>, Ap
 async fn transcript(
     State(app): State<App>,
     Path(path): Path<String>,
+    query: Result<Query<TranscriptQuery>, QueryRejection>,
 ) -> Result<Json<Transcript>, ApiError> {
+    let Query(query) =
+        query.map_err(|_| ApiError::invalid("Provide a valid transcription option."))?;
     let id = saved_call(&app, &path).await?;
-    if let Some(transcript) = stored_transcript(&app, id).await? {
+    if !query.regenerate
+        && let Some(transcript) = stored_transcript(&app, id).await?
+    {
         return Ok(Json(transcript));
     }
     let permit = TRANSCRIPTION_SLOT.try_acquire().map_err(|_| {
@@ -80,7 +91,9 @@ async fn transcript(
         )
     })?;
     // Another request may have saved the transcript before we acquired the slot.
-    if let Some(transcript) = stored_transcript(&app, id).await? {
+    if !query.regenerate
+        && let Some(transcript) = stored_transcript(&app, id).await?
+    {
         return Ok(Json(transcript));
     }
     let (mut file, size, _) = app
@@ -334,7 +347,24 @@ mod tests {
         call.status = CallStatus::Saved;
         assert!(database.insert_call(&call).unwrap());
         let id = call.id;
-        let result = generate_and_save(Store::new(database), id, move || {
+        database
+            .save_call_transcript(id, "Previous transcript")
+            .unwrap();
+        let store = Store::new(database);
+        let failure = generate_and_save(store.clone(), id, || {
+            anyhow::bail!("fixture provider failure")
+        })
+        .await;
+        assert!(matches!(failure, Err(error) if error.0 == StatusCode::BAD_GATEWAY));
+        assert_eq!(
+            store
+                .run(move |db| db.call_transcript(id))
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("Previous transcript")
+        );
+        let result = generate_and_save(store, id, move || {
             let agent = ureq::Agent::config_builder()
                 .proxy(None)
                 .timeout_global(Some(Duration::from_secs(5)))

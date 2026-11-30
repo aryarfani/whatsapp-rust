@@ -45,6 +45,8 @@ test('pairs an account, follows concurrent calls, and plays a saved recording af
   let history: typeof call[] = [{ ...call, id: 'silent', groupName: 'Silent test call', status: 'no_audio' }]
   const transcriptionRequests: string[] = []
   let storedTranscript: { text: string } | null = null
+  let finishFailedRetranscription = () => {}
+  const allowFailedRetranscription = new Promise<void>(resolve => { finishFailedRetranscription = resolve })
   let resumeAudio = () => {}
   const allowAudio = new Promise<void>(resolve => { resumeAudio = resolve })
   await page.addInitScript(() => {
@@ -87,7 +89,16 @@ test('pairs an account, follows concurrent calls, and plays a saved recording af
     if (path.endsWith('/transcript')) {
       if (method === 'GET') return route.fulfill({ json: storedTranscript })
       expect(method).toBe('POST')
-      transcriptionRequests.push(path)
+      transcriptionRequests.push(path + url.search)
+      if (url.searchParams.has('regenerate')) {
+        expect(url.searchParams.get('regenerate')).toBe('true')
+        if (transcriptionRequests.length === 3) {
+          await allowFailedRetranscription
+          return route.fulfill({ status: 502, json: { message: 'Transcription failed. Try again.' } })
+        }
+        storedTranscript = { text: 'This is the updated demo transcript.' }
+        return route.fulfill({ json: storedTranscript })
+      }
       if (transcriptionRequests.length === 1) {
         return route.fulfill({ status: 502, json: { message: 'Transcription failed. Try again.' } })
       }
@@ -292,5 +303,23 @@ test('pairs an account, follows concurrent calls, and plays a saved recording af
   await expect(transcript).toBeVisible()
   await expect(generate).toHaveCount(0)
   expect(transcriptionRequests).toEqual(['/api/calls/first/transcript', '/api/calls/first/transcript'])
+  const transcribeAgain = page.getByRole('button', { name: 'Transcribe again', exact: true })
+  await transcribeAgain.click()
+  await expect(page.getByRole('button', { name: 'Generating transcript…' })).toBeDisabled()
+  await expect(transcript).toBeVisible()
+  finishFailedRetranscription()
+  await expect(page.getByRole('alert')).toHaveText('Transcription failed. Try again.')
+  await expect(transcript).toBeVisible()
+  await transcribeAgain.click()
+  const replacement = page.getByText('This is the updated demo transcript.')
+  await expect(replacement).toBeVisible()
+  await expect(transcript).toHaveCount(0)
+  await page.reload()
+  await savedRow.click()
+  await transcribeTab.click()
+  await expect(replacement).toBeVisible()
+  expect(transcriptionRequests.slice(2)).toEqual([
+    '/api/calls/first/transcript?regenerate=true', '/api/calls/first/transcript?regenerate=true',
+  ])
 })
 

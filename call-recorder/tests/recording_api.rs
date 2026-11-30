@@ -367,8 +367,20 @@ async fn publishes_only_complete_recordings_and_supports_ranges() {
         .unwrap();
     assert_eq!(
         post_transcript(&restarted, &transcript, origin, true).await,
-        (StatusCode::OK, body)
+        (StatusCode::OK, body.clone())
     );
+    assert_eq!(
+        post_transcript(
+            &restarted,
+            &format!("{transcript}?regenerate=true"),
+            origin,
+            true
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(get(&restarted, &transcript, None).await.2, body);
 }
 
 #[tokio::test]

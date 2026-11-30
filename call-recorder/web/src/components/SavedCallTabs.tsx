@@ -8,7 +8,11 @@ const tabs = [
   { key: 'transcribe', label: 'Transcribe' },
 ] as const
 type Tab = typeof tabs[number]['key']
-type Transcript = { state: 'checking' | 'idle' | 'pending' } | { state: 'ready' | 'failed' | 'lookupFailed'; text: string }
+type Transcript =
+  | { state: 'checking' | 'idle' }
+  | { state: 'ready' | 'lookupFailed'; text: string }
+  | { state: 'pending'; savedText?: string }
+  | { state: 'failed'; text: string; savedText?: string }
 
 export function SavedCallTabs({ call, open, visible }: { call: Call; open: boolean; visible: boolean }) {
   const [tab, setTab] = useState<Tab>('diagnostics')
@@ -17,6 +21,9 @@ export function SavedCallTabs({ call, open, visible }: { call: Call; open: boole
   const tabId = (key: Tab) => `${call.id}-${key}-tab`
   const panelId = (key: Tab) => `${call.id}-${key}-panel`
   const transcriptUrl = `/api/calls/${call.id}/transcript`
+  const savedText = transcript.state === 'ready' ? transcript.text : 'savedText' in transcript ? transcript.savedText : undefined
+  const hasSaved = savedText !== undefined
+  const canGenerate = transcript.state !== 'checking' && transcript.state !== 'lookupFailed'
 
   useEffect(() => {
     if (!open || !visible || tab !== 'transcribe') {
@@ -50,13 +57,14 @@ export function SavedCallTabs({ call, open, visible }: { call: Call; open: boole
   }
 
   async function generate() {
-    if (transcript.state !== 'idle' && transcript.state !== 'failed') return
-    setTranscript({ state: 'pending' })
+    if (!canGenerate || transcript.state === 'pending') return
+    setTranscript({ state: 'pending', savedText })
+    const url = hasSaved ? `${transcriptUrl}?regenerate=true` : transcriptUrl
     try {
-      const { text } = await request<{ text: string }>(transcriptUrl, { method: 'POST' })
+      const { text } = await request<{ text: string }>(url, { method: 'POST' })
       setTranscript({ state: 'ready', text: text.trim() })
     } catch (error) {
-      setTranscript({ state: 'failed', text: explain(error) })
+      setTranscript({ state: 'failed', text: explain(error), savedText })
     }
   }
 
@@ -76,21 +84,21 @@ export function SavedCallTabs({ call, open, visible }: { call: Call; open: boole
         <span className="transcript-icon"><FileAudio size={22} aria-hidden="true" /></span>
         <div className="transcript-summary">
           <h2>Call transcript</h2>
-          {(transcript.state === 'idle' || transcript.state === 'pending' || transcript.state === 'failed') &&
+          {canGenerate && !hasSaved &&
             <p className="secondary">Generate a transcript from this call’s audio.</p>}
         </div>
         {transcript.state === 'checking' && <p className="secondary" role="status">Checking for a saved transcript…</p>}
         {transcript.state === 'lookupFailed' && <button type="button" className="secondary-button" onClick={() => setTranscript({ state: 'checking' })}>Retry loading transcript</button>}
-        {(transcript.state === 'idle' || transcript.state === 'pending' || transcript.state === 'failed') && <div className="transcript-action">
-          <button type="button" className="primary" disabled={transcript.state === 'pending'}
+        {canGenerate && <div className="transcript-action">
+          <button type="button" className={hasSaved ? 'secondary-button' : 'primary'} disabled={transcript.state === 'pending'}
             aria-describedby={`${call.id}-transcript-disclosure`} onClick={() => void generate()}>
-            {transcript.state === 'pending' ? 'Generating transcript…' : 'Generate transcript'}
+            {transcript.state === 'pending' ? 'Generating transcript…' : hasSaved ? 'Transcribe again' : 'Generate transcript'}
           </button>
           <p id={`${call.id}-transcript-disclosure`} className="secondary">Audio is sent to OpenRouter for transcription.</p>
         </div>}
         <div className="transcript-result">
           <div aria-live="polite">
-            {transcript.state === 'ready' && <p className="transcript-text">{transcript.text || 'No speech was detected in this recording.'}</p>}
+            {hasSaved && <p className="transcript-text">{savedText || 'No speech was detected in this recording.'}</p>}
           </div>
           {(transcript.state === 'failed' || transcript.state === 'lookupFailed') && <p className="error" role="alert">{transcript.text}</p>}
         </div>
