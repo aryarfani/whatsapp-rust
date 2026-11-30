@@ -100,6 +100,7 @@ textarea { resize: vertical; }
 .history-row:focus-visible { outline-offset: -3px; }
 .history-numbers { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
 .history-mobile-label { display: none; }
+.account-phone { display: block; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .history-wave { color: var(--muted); min-width: 0; }
 .status { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 5px; color: var(--muted); background: #293242; font-size: 12px; line-height: 1.35; font-weight: 620; white-space: nowrap; }
 .status.saved { color: var(--good); background: #1f3b32; }

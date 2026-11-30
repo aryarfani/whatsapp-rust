@@ -175,10 +175,11 @@ function HistoryRow({ call, account, open, visible, toggle, savedPosition, saveP
   const participants = [...(call.joinedParticipants ?? []), ...(call.participants ?? [])].map(person => person.id)
   if (call.acceptedAt) {
     if (call.kind === 'direct') participants.push(call.caller)
-    if (account?.phone) participants.push(account.phone)
   }
+  // The account's own number is shown under the account label, not as a participant.
+  const ownNumber = account?.phone.replace(/^\+/, '')
   const numbers = [...new Set(participants.map(id => id.replace(/^\+/, '')))]
-    .filter(id => /^\d{5,15}$/.test(id)).map(displayIdentity)
+    .filter(id => /^\d{5,15}$/.test(id) && id !== ownNumber).map(displayIdentity)
   const descriptionId = 'history-numbers-' + call.id
   const duration = (call.recordingDurationMs ?? 0) / 1000
 
@@ -187,7 +188,10 @@ function HistoryRow({ call, account, open, visible, toggle, savedPosition, saveP
       aria-label={'Details for ' + callLabel(call)} aria-describedby={descriptionId} onClick={toggle}>
       <ChevronDown className="disclosure" size={17} aria-hidden="true" />
       <time dateTime={call.startedAt} className="started">{date.format(new Date(call.startedAt))}</time>
-      <span className="by-account">{account?.label ?? 'Linked account'}</span>
+      <span className="by-account">
+        {account?.label ?? 'Linked account'}
+        {account?.phone && <span className="account-phone">{displayIdentity(ownNumber!)}</span>}
+      </span>
       <span className="caller">{callLabel(call)}</span>
       <span className="history-numbers" id={descriptionId}>
         <span className="history-mobile-label">Participant numbers</span>
